@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ポッドキャスト</title>
+<meta name="theme-color" content="#16131c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ポッドキャスト">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+/* 自分専用ポッドキャストプレーヤー：データはすべてこの端末の localStorage に保存 */
+:root{color-scheme:light dark;--bg:light-dark(#f6f3ee,#16131c);--card:light-dark(#fff,#211d29);--ink:light-dark(#1d1a22,#f2eef7);--mute:light-dark(#6d6676,#a69fb2);--line:light-dark(#e4ded6,#332d3d);--acc:#ff6a3d;--acc2:light-dark(#d94a1f,#ff8a63)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hiragino Sans","Noto Sans JP",system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+body{padding-bottom:calc(190px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(10px + env(safe-area-inset-top)) 16px 0;border-bottom:1px solid var(--line)}
+h1{font-size:22px;margin:0 0 8px;letter-spacing:.02em}
+nav{display:flex;gap:4px}
+nav button{flex:1;border:0;background:none;color:var(--mute);font:inherit;font-size:15px;padding:10px 0 12px;border-bottom:3px solid transparent;cursor:pointer}
+nav button.on{color:var(--ink);border-color:var(--acc);font-weight:700}
+main{max-width:760px;margin:0 auto;padding:12px 16px}
+.row{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.art{width:56px;height:56px;border-radius:10px;object-fit:cover;flex:none;background:var(--line)}
+.grow{flex:1}
+.t{font-weight:600;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.s{color:var(--mute);font-size:13px}
+.ep{cursor:pointer}.ep.done .t{color:var(--mute);font-weight:400}
+.ep.now .t{color:var(--acc2)}
+.bar{height:3px;background:var(--line);border-radius:2px;margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+button,.btn{font:inherit;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:10px 14px;min-height:44px;cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+button.ghost{border:0;background:none;color:var(--mute);padding:8px;min-width:44px}
+input,textarea,select{font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;width:100%}
+textarea{min-height:110px;font-size:13px}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+form{display:flex;gap:8px;margin:8px 0 4px}
+form input{flex:1}form button{flex:none}
+h2{font-size:17px;margin:22px 0 4px}
+.empty{color:var(--mute);padding:40px 8px;text-align:center}
+.show-head{display:flex;gap:14px;align-items:center;margin:6px 0 10px}.show-head img{width:88px;height:88px;border-radius:14px;object-fit:cover;flex:none}
+.desc{color:var(--mute);font-size:14px;white-space:pre-line;max-height:9em;overflow:auto}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.msg{position:fixed;left:50%;top:calc(70px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;z-index:20;max-width:90vw;opacity:0;transition:opacity .2s;pointer-events:none}.msg.on{opacity:1}
+#player{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--card);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -8px 24px #0002}
+#player .in{max-width:760px;margin:0 auto}
+#player .top{display:flex;gap:10px;align-items:center}
+#player img{width:44px;height:44px;border-radius:8px;object-fit:cover;flex:none;background:var(--line)}
+#seek{width:100%;padding:0;min-height:28px;border:0;background:none;accent-color:var(--acc)}
+.times{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums;margin-top:-4px}
+.ctl{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:2px}
+.ctl select{width:auto;min-height:40px;padding:6px 8px;font-size:15px}
+#play{width:58px;height:58px;border-radius:50%;padding:0;font-size:22px;background:var(--acc);border:0;color:#fff}
+.skip{font-size:14px;font-weight:700;min-width:56px}
+#sleepLbl{font-size:12px;color:var(--acc2)}
+.hide{display:none!important}
+@media(prefers-reduced-motion:reduce){.msg{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>ポッドキャスト</h1>
+  <nav>
+    <button data-v="new" class="on">新着</button>
+    <button data-v="shows">番組</button>
+    <button data-v="add">追加</button>
+    <button data-v="set">設定</button>
+  </nav>
+</header>
+<main id="main"></main>
+<div id="msg" class="msg"></div>
+
+<div id="player" class="hide">
+  <div class="in">
+    <div class="top">
+      <img id="pArt" alt="" onerror="this.style.visibility='hidden'" onload="this.style.visibility=''">
+      <div class="grow"><div class="t" id="pTitle"></div><div class="s" id="pShow"></div></div>
+    </div>
+    <input id="seek" type="range" min="0" max="1000" value="0" aria-label="再生位置">
+    <div class="times"><span id="cur">0:00</span><span id="sleepLbl"></span><span id="dur">-0:00</span></div>
+    <div class="ctl">
+      <select id="speed" aria-label="再生速度"></select>
+      <button class="ghost skip" id="back" aria-label="15秒戻る">−15</button>
+      <button id="play" aria-label="再生">▶</button>
+      <button class="ghost skip" id="fwd" aria-label="30秒進む">+30</button>
+      <select id="sleep" aria-label="スリープタイマー">
+        <option value="0">タイマー</option><option value="15">15分</option><option value="30">30分</option><option value="60">60分</option><option value="-1">この回の終わり</option>
+      </select>
+    </div>
+  </div>
+</div>
+<audio id="au" preload="metadata"></audio>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const load=(k,d)=>{try{const v=localStorage.getItem('pp.'+k);return v?JSON.parse(v):d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem('pp.'+k,JSON.stringify(v))}catch{}};
+let subs=load('subs',[]);         // [{url,title,author,image}]
+let pos=load('pos',{});           // audioUrl -> {t,d,done}
+let cache=load('cache',{});       // feedUrl -> {at,show,eps}
+let now=load('now',null);         // 再生中エピソード
+let proxy=load('proxy','');
+const au=$('#au');let view='new',showUrl=null,sleepEnd=0,sleepEp=false;
+
+const toast=t=>{const m=$('#msg');m.textContent=t;m.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>m.classList.remove('on'),2600)};
+const fmt=s=>{s=Math.max(0,Math.floor(s||0));const h=s/3600|0,m=(s%3600)/60|0,x=s%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')};
+const day=d=>{const t=new Date(d);if(isNaN(t))return'';const diff=(Date.now()-t)/864e5;return diff<1?'今日':diff<2?'昨日':diff<7?Math.floor(diff)+'日前':`${t.getFullYear()}/${t.getMonth()+1}/${t.getDate()}`};
+const durTxt=v=>{if(!v)return'';if(/^\d+$/.test(v))return fmt(+v);return v.replace(/^00:/,'')};
+
+// ---- RSS取得：直接 → 自分のプロキシ → 公開プロキシ の順に試す ----
+async function getText(url){
+  const tries=[u=>u];
+  if(proxy)tries.push(u=>proxy.includes('{url}')?proxy.replace('{url}',encodeURIComponent(u)):proxy+encodeURIComponent(u));
+  tries.push(u=>'https://api.allorigins.win/raw?url='+encodeURIComponent(u),u=>'https://api.codetabs.com/v1/proxy/?quest='+encodeURIComponent(u),u=>'https://corsproxy.io/?url='+encodeURIComponent(u));
+  let err;
+  for(const f of tries){
+    try{const r=await fetch(f(url),{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const t=await r.text();if(/<(rss|feed|channel)[\s>]/i.test(t))return t;err=new Error('RSSではありません')}catch(e){err=e}
+  }
+  throw err||new Error('取得失敗');
+}
+function parseFeed(xml,url){
+  const doc=new DOMParser().parseFromString(xml,'text/xml');
+  const ch=doc.querySelector('channel')||doc.documentElement;
+  const txt=(el,sel)=>{for(const s of sel.split(',')){const n=[...el.children].find(c=>c.nodeName.toLowerCase()===s.trim().toLowerCase());if(n)return n.textContent.trim()}return''};
+  const img=ch.getElementsByTagName('itunes:image')[0]?.getAttribute('href')||ch.querySelector('image>url')?.textContent.trim()||'';
+  const show={url,title:txt(ch,'title')||url,author:txt(ch,'itunes:author'),image:img,desc:strip(txt(ch,'description,itunes:summary'))};
+  const eps=[...ch.querySelectorAll('item')].map(it=>{
+    const enc=it.querySelector('enclosure');const src=enc?.getAttribute('url');if(!src)return null;
+    return{src,title:txt(it,'title'),date:txt(it,'pubDate'),dur:txt(it,'itunes:duration'),image:it.getElementsByTagName('itunes:image')[0]?.getAttribute('href')||'',desc:strip(txt(it,'description,itunes:summary,content:encoded')).slice(0,1200),feed:url}
+  }).filter(Boolean);
+  return{show,eps};
+}
+function strip(h){const d=document.createElement('div');d.innerHTML=h.replace(/<(script|style|img|iframe)[\s\S]*?>/gi,'').replace(/<br\s*\/?>|<\/p>/gi,'\n');return d.textContent.replace(/\n{3,}/g,'\n\n').trim()}
+
+async function refresh(url,force){
+  const c=cache[url];
+  if(c&&!force&&Date.now()-c.at<30*60e3)return c;
+  const f=parseFeed(await getText(url),url);
+  cache[url]={at:Date.now(),...f};
+  const s=subs.find(x=>x.url===url);if(s){s.title=f.show.title;s.image=f.show.image;s.author=f.show.author;save('subs',subs)}
+  try{save('cache',cache)}catch{}
+  return cache[url];
+}
+async function refreshAll(force){
+  const r=await Promise.allSettled(subs.map(s=>refresh(s.url,force)));
+  const bad=r.filter(x=>x.status==='rejected').length;
+  if(bad)toast(`${bad}件の番組を更新できませんでした`);
+  render();
+}
+
+// ---- 画面 ----
+function epRow(e,showArt){
+  const p=pos[e.src],pct=p?.d?Math.min(100,p.t/p.d*100):0;
+  const s=cache[e.feed]?.show;const art=e.image||s?.image;
+  const st=p?.done?'再生済み':p?.t>5?`残り ${fmt((p.d||0)-p.t)}`:durTxt(e.dur);
+  return `<div class="row ep${p?.done?' done':''}${now?.src===e.src?' now':''}" data-src="${esc(e.src)}">
+   ${showArt?(art?`<img class="art" loading="lazy" src="${esc(art)}" alt="">`:'<div class="art"></div>'):''}
+   <div class="grow"><div class="t">${esc(e.title)}</div><div class="s">${esc([showArt&&s?.title,day(e.date),st].filter(Boolean).join(' · '))}</div>${pct>0&&!p.done?`<div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div>`:''}</div>
+   <button class="ghost mk" aria-label="${p?.done?'未再生に戻す':'再生済みにする'}">${p?.done?'↺':'✓'}</button></div>`;
+}
+function render(){
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view||(view==='show'&&b.dataset.v==='shows')));
+  const m=$('#main');
+  if(view==='new'){
+    if(!subs.length){m.innerHTML=`<div class="empty">まだ番組がありません。<br><br><button class="pri" data-go="add">番組を追加する</button></div>`;return}
+    const all=subs.flatMap(s=>cache[s.url]?.eps.slice(0,15)||[]).sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,80);
+    const cont=all.filter(e=>pos[e.src]?.t>5&&!pos[e.src].done);
+    m.innerHTML=`<div class="chips"><button id="reload">↻ すべて更新</button></div>`+
+      (cont.length?`<h2>途中の回</h2>${cont.map(e=>epRow(e,1)).join('')}`:'')+
+      `<h2>新着エピソード</h2>`+(all.length?all.map(e=>epRow(e,1)).join(''):'<div class="empty">読み込み中…</div>');
+  }else if(view==='shows'){
+    m.innerHTML=subs.length?subs.map(s=>`<div class="row ep" data-show="${esc(s.url)}">${s.image?`<img class="art" src="${esc(s.image)}" alt="">`:'<div class="art"></div>'}<div class="grow"><div class="t">${esc(s.title||s.url)}</div><div class="s">${esc(s.author||'')}</div></div></div>`).join(''):`<div class="empty">登録した番組はありません。</div>`;
+  }else if(view==='show'){
+    const c=cache[showUrl];const s=c?.show||subs.find(x=>x.url===showUrl)||{};const sub=subs.some(x=>x.url===showUrl);
+    m.innerHTML=`<div class="show-head">${s.image?`<img src="${esc(s.image)}" alt="">`:''}<div><div class="t" style="font-size:18px">${esc(s.title||showUrl)}</div><div class="s">${esc(s.author||'')}</div></div></div>
+     <div class="desc">${esc(s.desc||'')}</div>
+     <div class="chips">${sub?`<button id="unsub">登録解除</button>`:`<button class="pri" id="sub">この番組を登録</button>`}<button id="reload1">↻ 更新</button></div>
+     ${c?c.eps.map(e=>epRow(e,0)).join(''):'<div class="empty">読み込み中…</div>'}`;
+  }else if(view==='add'){
+    m.innerHTML=`<h2>番組を検索</h2><form id="sf"><input id="q" type="search" placeholder="番組名で検索" enterkeyhint="search"><button class="pri">検索</button></form>
+     <div class="s">Apple Podcasts のディレクトリから探します。</div><div id="res"></div>
+     <h2>RSSのURLで追加</h2><form id="uf"><input id="u" type="url" placeholder="https://…/feed.xml" inputmode="url"><button class="pri">追加</button></form>`;
+  }else if(view==='set'){
+    m.innerHTML=`<h2>バックアップ（OPML）</h2><div class="s">登録番組を書き出して、別の端末に貼り付けられます。</div>
+     <div class="chips"><button id="exp">OPMLをコピー</button></div>
+     <textarea id="opml" placeholder="ここにOPMLを貼り付けて「読み込む」"></textarea><div class="chips"><button id="imp">読み込む</button></div>
+     <h2>RSS取得用プロキシ（任意）</h2><div class="s">一部の番組は配信元の制限でブラウザから直接読めません。自分のプロキシがあればURLを入れてください（末尾にフィードURLが付きます。{url} で位置を指定可）。</div>
+     <form id="pf"><input id="px" value="${esc(proxy)}" placeholder="https://my-proxy.example.workers.dev/?url="><button>保存</button></form>
+     <h2>再生履歴</h2><div class="chips"><button id="clr">キャッシュを消去</button></div>
+     <div class="s">データはこの端末のブラウザにだけ保存されています。</div>`;
+  }
+}
+function go(v){view=v;render();scrollTo(0,0);if(v==='new')refreshAll(false)}
+async function openShow(url){view='show';showUrl=url;render();scrollTo(0,0);try{await refresh(url);}catch(e){toast('読み込めませんでした: '+e.message)}if(view==='show'&&showUrl===url)render()}
+
+async function search(q){
+  const res=$('#res');res.innerHTML='<div class="empty">検索中…</div>';
+  try{
+    const r=await fetch(`https://itunes.apple.com/search?media=podcast&country=JP&limit=25&term=${encodeURIComponent(q)}`);
+    const j=await r.json();
+    res.innerHTML=j.results.filter(x=>x.feedUrl).map(x=>`<div class="row ep" data-preview="${esc(x.feedUrl)}"><img class="art" src="${esc(x.artworkUrl100)}" alt=""><div class="grow"><div class="t">${esc(x.collectionName)}</div><div class="s">${esc(x.artistName)}</div></div><button class="ghost add1" aria-label="登録">＋</button></div>`).join('')||'<div class="empty">見つかりませんでした</div>';
+  }catch(e){res.innerHTML='<div class="empty">検索できませんでした</div>'}
+}
+async function subscribe(url){
+  url=url.trim();if(!url)return;
+  if(subs.some(s=>s.url===url)){toast('登録済みです');return}
+  toast('読み込み中…');
+  try{const c=await refresh(url,true);subs.push({url,title:c.show.title,author:c.show.author,image:c.show.image});save('subs',subs);toast('「'+c.show.title+'」を登録しました');return true}
+  catch(e){toast('追加できませんでした: '+e.message)}
+}
+
+// ---- 再生 ----
+const findEp=src=>{for(const k in cache){const e=cache[k].eps.find(x=>x.src===src);if(e)return e}return null};
+function play(e,auto=true){
+  if(now?.src!==e.src||!au.src){now=e;save('now',e);au.src=e.src;const p=pos[e.src];au.dataset.start=p&&!p.done?p.t:0}
+  au.playbackRate=+$('#speed').value;
+  showPlayer();
+  if(auto)au.play().catch(()=>{});
+  render();
+}
+function showPlayer(){
+  if(!now)return;$('#player').classList.remove('hide');
+  const s=cache[now.feed]?.show;$('#pTitle').textContent=now.title;$('#pShow').textContent=s?.title||'';$('#pArt').src=now.image||s?.image||'';
+  if('mediaSession'in navigator){navigator.mediaSession.metadata=new MediaMetadata({title:now.title,artist:s?.title||'',artwork:(now.image||s?.image)?[{src:now.image||s.image,sizes:'512x512'}]:[]})}
+}
+au.addEventListener('loadedmetadata',()=>{const t=+au.dataset.start||0;if(t>0&&t<au.duration-3)au.currentTime=t;au.playbackRate=+$('#speed').value});
+let lastSave=0;
+au.addEventListener('timeupdate',()=>{
+  const d=au.duration||0,t=au.currentTime;
+  $('#cur').textContent=fmt(t);$('#dur').textContent='-'+fmt(d-t);
+  if(!seeking&&d)$('#seek').value=t/d*1000;
+  if(now&&d&&Date.now()-lastSave>4000){lastSave=Date.now();pos[now.src]={t,d,done:pos[now.src]?.done&&t<5?true:d-t<30};save('pos',pos)}
+  if(sleepEnd&&Date.now()>sleepEnd){au.pause();sleepEnd=0;$('#sleep').value=0;$('#sleepLbl').textContent=''}
+  else if(sleepEnd)$('#sleepLbl').textContent='⏾ '+fmt((sleepEnd-Date.now())/1000);
+});
+au.addEventListener('play',()=>{$('#play').textContent='❚❚';$('#play').ariaLabel='一時停止'});
+au.addEventListener('pause',()=>{$('#play').textContent='▶';$('#play').ariaLabel='再生';if(now&&au.duration){pos[now.src]={...pos[now.src],t:au.currentTime,d:au.duration};save('pos',pos)}});
+au.addEventListener('ended',()=>{if(now){pos[now.src]={t:0,d:au.duration,done:true};save('pos',pos)}if(sleepEp){sleepEp=false;$('#sleep').value=0;$('#sleepLbl').textContent=''}render()});
+au.addEventListener('error',()=>{if(au.src)toast('音声を再生できませんでした')});
+let seeking=false;const sk=$('#seek');
+sk.addEventListener('input',()=>{seeking=true;if(au.duration)$('#cur').textContent=fmt(sk.value/1000*au.duration)});
+sk.addEventListener('change',()=>{if(au.duration)au.currentTime=sk.value/1000*au.duration;seeking=false});
+const skip=n=>{au.currentTime=Math.max(0,Math.min((au.duration||1e9)-1,au.currentTime+n))};
+$('#back').onclick=()=>skip(-15);$('#fwd').onclick=()=>skip(30);
+$('#play').onclick=()=>{if(!au.src&&now){play(now)}else au.paused?au.play().catch(()=>{}):au.pause()};
+const sp=$('#speed');sp.innerHTML=[0.8,1,1.1,1.2,1.3,1.5,1.7,2,2.5,3].map(v=>`<option value="${v}">${v}×</option>`).join('');sp.value=load('speed',1);
+sp.onchange=()=>{au.playbackRate=+sp.value;save('speed',+sp.value)};
+$('#sleep').onchange=e=>{const v=+e.target.value;sleepEp=v===-1;sleepEnd=v>0?Date.now()+v*60e3:0;$('#sleepLbl').textContent=sleepEp?'⏾ この回まで':v?'⏾ '+v+':00':''};
+if('mediaSession'in navigator){const ms=navigator.mediaSession;
+  ms.setActionHandler('play',()=>au.play());ms.setActionHandler('pause',()=>au.pause());
+  ms.setActionHandler('seekbackward',()=>skip(-15));ms.setActionHandler('seekforward',()=>skip(30));
+  try{ms.setActionHandler('seekto',d=>{au.currentTime=d.seekTime})}catch{}}
+
+// ---- 操作 ----
+document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(b)go(b.dataset.v)};
+$('#main').addEventListener('click',async e=>{
+  const t=e.target;
+  if(t.dataset.go)return go(t.dataset.go);
+  if(t.id==='reload'){toast('更新中…');return refreshAll(true)}
+  if(t.id==='reload1'){try{await refresh(showUrl,true);render()}catch(er){toast('更新できませんでした')}return}
+  if(t.id==='sub'){if(await subscribe(showUrl))render();return}
+  if(t.id==='unsub'){subs=subs.filter(s=>s.url!==showUrl);save('subs',subs);toast('登録を解除しました');return go('shows')}
+  if(t.id==='exp'){const x=`<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0"><head><title>Podcasts</title></head><body>\n${subs.map(s=>`<outline type="rss" text="${esc(s.title)}" xmlUrl="${esc(s.url)}"/>`).join('\n')}\n</body></opml>`;$('#opml').value=x;try{await navigator.clipboard.writeText(x);toast('コピーしました')}catch{toast('下の欄に表示しました。選択してコピーしてください')}return}
+  if(t.id==='imp'){const d=new DOMParser().parseFromString($('#opml').value,'text/xml');const urls=[...d.querySelectorAll('outline[xmlUrl]')].map(o=>o.getAttribute('xmlUrl'));let n=0;for(const u of urls)if(!subs.some(s=>s.url===u)){subs.push({url:u,title:u});n++}save('subs',subs);toast(n+'件を追加しました');return refreshAll(true)}
+  if(t.id==='clr'){cache={};save('cache',cache);toast('キャッシュを消去しました');return}
+  const add=t.closest('.add1');if(add){e.stopPropagation();subscribe(add.closest('[data-preview]').dataset.preview);return}
+  const mk=t.closest('.mk');if(mk){const src=mk.closest('[data-src]').dataset.src;const p=pos[src]||{t:0,d:0};pos[src]=p.done?{...p,t:0,done:false}:{...p,done:true};save('pos',pos);return render()}
+  const r=t.closest('[data-src]');if(r){const ep=findEp(r.dataset.src);if(ep){if(now?.src===ep.src&&!au.paused)return;play(ep)}return}
+  const sh=t.closest('[data-show]')||t.closest('[data-preview]');if(sh)return openShow(sh.dataset.show||sh.dataset.preview);
+});
+$('#main').addEventListener('submit',async e=>{
+  e.preventDefault();const f=e.target;
+  if(f.id==='sf')search($('#q').value);
+  if(f.id==='uf'&&await subscribe($('#u').value)){$('#u').value='';go('shows')}
+  if(f.id==='pf'){proxy=$('#px').value.trim();save('proxy',proxy);toast('保存しました')}
+});
+addEventListener('pagehide',()=>{if(now&&au.duration){pos[now.src]={...pos[now.src],t:au.currentTime,d:au.duration};save('pos',pos)}});
+
+if(now){play(now,false)}
+go(subs.length?'new':'add');
+}
+</script>
+</body>
+</html>
