@@ -196,23 +196,34 @@ function numPart(title){
   // 末尾の【番組名 #67 鎌倉幕府編8】のような括弧からシリーズ名を拾う
   const tag=t.match(new RegExp('#\\s*'+n+'\\s*([^】\\]#]+?)\\s*\\d*\\s*[】\\]]'));
   if(tag)name=tag[1].trim();
+  // 「… COTEN RADIO 吉田松陰編1」のように末尾が「〇〇編N」ならそれを名前にする
+  else{const m2=t.match(/([^\s【】\[\]#＃!！?？:：|｜]+編)\s*\d*\s*[】\]]?\s*$/);if(m2)name=m2[1]}
   return{n,part:+m[2],name};
 }
 const sCache=new WeakMap();
+const dt=e=>+new Date(e.date)||0;
 function seriesOf(c){
   if(!c)return[];if(sCache.has(c))return sCache.get(c);
   const groups=new Map();const add=(k,name,e)=>{if(!groups.has(k))groups.set(k,{key:k,name,eps:[]});groups.get(k).eps.push(e)};
-  const seasons=new Set(c.eps.map(e=>e.season).filter(Boolean));
-  if(seasons.size>1)for(const e of c.eps)if(e.season)add('season:'+e.season,'シーズン '+e.season,e);
-  const parts=new Map();
+  const parts=new Map(),inTitle=new Set();
   for(const e of c.eps){
     const np=numPart(e.title||'');
-    if(np){add('n:'+np.n,null,e);parts.set(e,np.part);const g=groups.get('n:'+np.n);if(!g.name&&np.name)g.name=np.name;g.no=np.n;continue}
-    const n=partInfo(e.title||'');if(n)add('t:'+n.toLowerCase(),n,e)}
-  const out=[...groups.values()].filter(g=>g.eps.length>=2).map(g=>{
-    g.eps.sort((a,b)=>(parts.get(a)??0)-(parts.get(b)??0)||(+a.epno||0)-(+b.epno||0)||new Date(a.date)-new Date(b.date));
+    if(np){add('n:'+np.n,null,e);parts.set(e,np.part);inTitle.add(e);const g=groups.get('n:'+np.n);if(!g.name&&np.name)g.name=np.name;g.no=np.n;continue}
+    const n=partInfo(e.title||'');if(n){add('t:'+n.toLowerCase(),n,e);inTitle.add(e)}}
+  // 同じシリーズ名の「番号付き」と「番号なし」のまとまりは1つにする
+  for(const g of [...groups.values()])if(g.no&&g.name){const t=groups.get('t:'+g.name.toLowerCase());if(t&&t!==g){g.eps.push(...t.eps);groups.delete(t.key)}}
+  // シーズン情報は、タイトルでまとまらなかった回が中心のときだけ使う（重複防止）
+  const seasons=new Set(c.eps.map(e=>e.season).filter(Boolean));
+  if(seasons.size>1){const sg=new Map();for(const e of c.eps)if(e.season){if(!sg.has(e.season))sg.set(e.season,[]);sg.get(e.season).push(e)}
+    for(const[s,eps]of sg)if(eps.filter(e=>inTitle.has(e)).length<eps.length/2)groups.set('season:'+s,{key:'season:'+s,name:'シーズン '+s,eps})}
+  const norm=e=>(e.title||'').normalize('NFKC').replace(/[【\[(（]?\s*(再配信|再放送|アンコール|リマスター|再掲)\s*[】\])）]?/gi,'').replace(/\s+/g,'');
+  const out=[...groups.values()].map(g=>{
+    // 再配信などで同じ回が2回入っている場合は、最初に配信された方だけ残す
+    const seen=new Map();for(const e of [...g.eps].sort((a,b)=>dt(a)-dt(b))){const k=parts.has(e)?'p'+parts.get(e):norm(e);if(!seen.has(k))seen.set(k,e)}
+    g.eps=[...seen.values()];return g}).filter(g=>g.eps.length>=2).map(g=>{
+    g.eps.sort((a,b)=>(parts.has(a)&&parts.has(b)?parts.get(a)-parts.get(b):0)||(a.epno&&b.epno?a.epno-b.epno:0)||dt(a)-dt(b));
     if(g.no)g.name=g.name?`#${g.no} ${g.name}`:`シリーズ #${g.no}：`+(tidy(g.eps[0].title.normalize('NFKC').replace(NUMPART,' ')).split(/[【\[]/)[0].trim()||'');
-    g.latest=Math.max(...g.eps.map(e=>+new Date(e.date)||0));return g});
+    g.latest=Math.max(...g.eps.map(dt));return g});
   out.sort((a,b)=>b.latest-a.latest);
   sCache.set(c,out);return out;
 }
@@ -274,7 +285,6 @@ function render(){
      <div class="s">データはこの端末のブラウザにだけ保存されています。</div>`;
   }
 }
-const dt=e=>+new Date(e.date)||0;
 // 聞き途中：最後に聞いた順。登録中の番組の全エピソードから探す
 function inProgress(){const seen=new Set(),out=[];for(const s of subs)for(const e of cache[s.url]?.eps||[]){const p=pos[e.src];if(p&&p.t>5&&!p.done&&!seen.has(e.src)){seen.add(e.src);out.push(e)}}
   return out.sort((a,b)=>(pos[b.src].at||0)-(pos[a.src].at||0))}
