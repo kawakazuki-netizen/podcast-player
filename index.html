@@ -113,10 +113,14 @@ h2{font-size:17px;margin:22px 0 4px}
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const load=(k,d)=>{try{const v=localStorage.getItem('pp.'+k);return v?JSON.parse(v):d}catch{return d}};
-const save=(k,v)=>{try{localStorage.setItem('pp.'+k,JSON.stringify(v))}catch{}};
+const save=(k,v)=>{try{localStorage.setItem('pp.'+k,JSON.stringify(v));return true}catch{return false}};
 let subs=load('subs',[]);         // [{url,title,author,image}]
 let pos=load('pos',{});           // audioUrl -> {t,d,done}
 let cache=load('cache',{});       // feedUrl -> {at,show,eps}
+// 端末の保存容量（約5MB）を超えないよう、エピソードの説明文は保存しない。入りきらなければキャッシュは保存を諦める（登録番組と再生位置は守る）
+for(const k in cache)for(const e of cache[k].eps||[])delete e.desc;
+function saveCache(){if(!save('cache',cache)){try{localStorage.removeItem('pp.cache')}catch{}}}
+saveCache();
 let now=load('now',null);         // 再生中エピソード
 let proxy=load('proxy','');
 const au=$('#au');let order=load('order','new');let view='new',showUrl=null,tab='all',seriesKey=null,playingSeries=null,sleepEnd=0,sleepEp=false;
@@ -133,9 +137,9 @@ async function getText(url){
   tries.push(u=>'https://api.allorigins.win/raw?url='+encodeURIComponent(u),u=>'https://api.codetabs.com/v1/proxy/?quest='+encodeURIComponent(u),u=>'https://corsproxy.io/?url='+encodeURIComponent(u));
   let err;
   for(const f of tries){
-    try{const r=await fetch(f(url),{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const t=await r.text();if(/<(rss|feed|channel)[\s>]/i.test(t))return t;err=new Error('RSSではありません')}catch(e){err=e}
+    try{const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),15000);const r=await fetch(f(url),{cache:'no-store',signal:ac.signal}).finally(()=>clearTimeout(tm));if(!r.ok)throw new Error('HTTP '+r.status);const t=await r.text();if(/<(rss|feed|channel)[\s>]/i.test(t))return t;err=new Error('RSSではありません')}catch(e){err=e}
   }
-  throw err||new Error('取得失敗');
+  throw new Error(err?.name==='AbortError'?'時間切れ':(err?.message||'取得失敗'));
 }
 function parseFeed(xml,url){
   const doc=new DOMParser().parseFromString(xml,'text/xml');
@@ -145,7 +149,7 @@ function parseFeed(xml,url){
   const show={url,title:txt(ch,'title')||url,author:txt(ch,'itunes:author'),image:img,desc:strip(txt(ch,'description,itunes:summary'))};
   const eps=[...ch.querySelectorAll('item')].map(it=>{
     const enc=it.querySelector('enclosure');const src=enc?.getAttribute('url');if(!src)return null;
-    return{src,title:txt(it,'title'),date:txt(it,'pubDate'),dur:txt(it,'itunes:duration'),season:txt(it,'itunes:season'),epno:txt(it,'itunes:episode'),image:it.getElementsByTagName('itunes:image')[0]?.getAttribute('href')||'',desc:strip(txt(it,'description,itunes:summary,content:encoded')).slice(0,1200),feed:url}
+    return{src,title:txt(it,'title'),date:txt(it,'pubDate'),dur:txt(it,'itunes:duration'),season:txt(it,'itunes:season'),epno:txt(it,'itunes:episode'),image:it.getElementsByTagName('itunes:image')[0]?.getAttribute('href')||'',feed:url}
   }).filter(Boolean);
   return{show,eps};
 }
@@ -157,7 +161,7 @@ async function refresh(url,force){
   const f=parseFeed(await getText(url),url);
   cache[url]={at:Date.now(),...f};
   const s=subs.find(x=>x.url===url);if(s){s.title=f.show.title;s.image=f.show.image;s.author=f.show.author;save('subs',subs)}
-  try{save('cache',cache)}catch{}
+  saveCache();
   return cache[url];
 }
 async function refreshAll(force){
@@ -286,7 +290,7 @@ async function subscribe(url){
   url=url.trim();if(!url)return;
   if(subs.some(s=>s.url===url)){toast('登録済みです');return}
   toast('読み込み中…');
-  try{const c=await refresh(url,true);subs.push({url,title:c.show.title,author:c.show.author,image:c.show.image});save('subs',subs);toast('「'+c.show.title+'」を登録しました');return true}
+  try{const c=await refresh(url,true);subs.push({url,title:c.show.title,author:c.show.author,image:c.show.image});if(!save('subs',subs)){try{localStorage.removeItem('pp.cache')}catch{}save('subs',subs)}toast('「'+c.show.title+'」を登録しました');return true}
   catch(e){toast('追加できませんでした: '+e.message)}
 }
 
