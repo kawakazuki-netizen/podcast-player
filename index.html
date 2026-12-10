@@ -45,6 +45,9 @@ h2{font-size:17px;margin:22px 0 4px}
 .show-head{display:flex;gap:14px;align-items:center;margin:6px 0 10px}.show-head img{width:88px;height:88px;border-radius:14px;object-fit:cover;flex:none}
 .desc{color:var(--mute);font-size:14px;white-space:pre-line;max-height:9em;overflow:auto}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.seg{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:14px 0 4px}.seg button{flex:1;border:0;border-radius:0;background:none;color:var(--mute)}.seg button.on{background:var(--acc);color:#fff;font-weight:700}
+.stack-art{position:relative}.stack-art::after{content:attr(data-n);position:absolute;right:-4px;bottom:-4px;background:var(--acc);color:#fff;font-size:12px;font-weight:700;border-radius:9px;padding:0 6px;line-height:18px}
+.tag{display:inline-block;font-size:12px;color:var(--acc2);border:1px solid currentColor;border-radius:6px;padding:0 5px;margin-right:4px;line-height:17px}
 .msg{position:fixed;left:50%;top:calc(70px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;z-index:20;max-width:90vw;opacity:0;transition:opacity .2s;pointer-events:none}.msg.on{opacity:1}
 #player{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--card);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -8px 24px #0002}
 #player .in{max-width:760px;margin:0 auto}
@@ -106,7 +109,7 @@ let pos=load('pos',{});           // audioUrl -> {t,d,done}
 let cache=load('cache',{});       // feedUrl -> {at,show,eps}
 let now=load('now',null);         // 再生中エピソード
 let proxy=load('proxy','');
-const au=$('#au');let view='new',showUrl=null,sleepEnd=0,sleepEp=false;
+const au=$('#au');let view='new',showUrl=null,tab='all',seriesKey=null,playingSeries=null,sleepEnd=0,sleepEp=false;
 
 const toast=t=>{const m=$('#msg');m.textContent=t;m.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>m.classList.remove('on'),2600)};
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));const h=s/3600|0,m=(s%3600)/60|0,x=s%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')};
@@ -132,7 +135,7 @@ function parseFeed(xml,url){
   const show={url,title:txt(ch,'title')||url,author:txt(ch,'itunes:author'),image:img,desc:strip(txt(ch,'description,itunes:summary'))};
   const eps=[...ch.querySelectorAll('item')].map(it=>{
     const enc=it.querySelector('enclosure');const src=enc?.getAttribute('url');if(!src)return null;
-    return{src,title:txt(it,'title'),date:txt(it,'pubDate'),dur:txt(it,'itunes:duration'),image:it.getElementsByTagName('itunes:image')[0]?.getAttribute('href')||'',desc:strip(txt(it,'description,itunes:summary,content:encoded')).slice(0,1200),feed:url}
+    return{src,title:txt(it,'title'),date:txt(it,'pubDate'),dur:txt(it,'itunes:duration'),season:txt(it,'itunes:season'),epno:txt(it,'itunes:episode'),image:it.getElementsByTagName('itunes:image')[0]?.getAttribute('href')||'',desc:strip(txt(it,'description,itunes:summary,content:encoded')).slice(0,1200),feed:url}
   }).filter(Boolean);
   return{show,eps};
 }
@@ -154,6 +157,35 @@ async function refreshAll(force){
   render();
 }
 
+// ---- シリーズ自動判定 ----
+// タイトルの「前編/後編」「Part 2」「その3」「(1)」「①」などを手がかりに、同じ名前の回をまとめる。
+// 番組が itunes:season を使っていればシーズンもシリーズとして扱う。
+const PART=/[\(（\[【「]?\s*(?:前編|中編|後編|完結編|最終回|総集編)\s*[\)）\]】」]?|[\(（\[【]\s*(?:上|中|下|\d{1,2}(?:\s*\/\s*\d{1,2})?)\s*[\)）\]】]|(?:part|pt\.?|vol\.?|chapter|ch\.)\s*\d+|(?:その|第)\s*\d+\s*(?:回|話|部|弾|章)?|(?<=\D)\d{1,2}\s*\/\s*\d{1,2}(?=\D|$)|(?<=[^\d\s#＃])\s*\d{1,2}\s*$/i;
+const tidy=s=>s.replace(/^\s*(?:[#＃]|ep\.?\s*|episode\s*|vol\.?\s*|第)?\d+(?:回|話)?[\s.:：|｜\-–—_]*/i,'').replace(/[【】「」\[\]()（）]/g,' ').replace(/[\s.:：|｜/／\-–—_・,、!！?？]+$|^[\s.:：|｜/／\-–—_・,、]+/g,'').replace(/\s+/g,' ').trim();
+const LEAD=/^\s*(?:[#＃]\s*\d+|(?:ep|episode)\.?\s*\d+|第\s*\d+\s*(?:回|話)|\d{1,4}\s*[.:：)）])[\s.:：|｜\-–—_]*/i;
+function partInfo(title){
+  const t=title.normalize('NFKC').replace(LEAD,'');const m=t.match(PART);if(!m)return null;
+  const before=tidy(t.slice(0,m.index)),after=tidy(t.slice(m.index+m[0].length));
+  // 印の前にシリーズ名があればそれを、なければ印の後ろの最初の塊を使う
+  const name=before.length>=2?before:after.split(/[:：|｜/／]/)[0].trim();
+  return name.length>=2?name:null;
+}
+const sCache=new WeakMap();
+function seriesOf(c){
+  if(!c)return[];if(sCache.has(c))return sCache.get(c);
+  const groups=new Map();const add=(k,name,e)=>{if(!groups.has(k))groups.set(k,{key:k,name,eps:[]});groups.get(k).eps.push(e)};
+  const seasons=new Set(c.eps.map(e=>e.season).filter(Boolean));
+  if(seasons.size>1)for(const e of c.eps)if(e.season)add('season:'+e.season,'シーズン '+e.season,e);
+  for(const e of c.eps){const n=partInfo(e.title||'');if(n)add('t:'+n.toLowerCase(),n,e)}
+  const out=[...groups.values()].filter(g=>g.eps.length>=2).map(g=>{
+    g.eps.sort((a,b)=>(+a.epno||0)-(+b.epno||0)||new Date(a.date)-new Date(b.date));
+    g.latest=Math.max(...g.eps.map(e=>+new Date(e.date)||0));return g});
+  out.sort((a,b)=>b.latest-a.latest);
+  sCache.set(c,out);return out;
+}
+const seriesFor=e=>seriesOf(cache[e.feed]).find(g=>!g.key.startsWith('season:')&&g.eps.includes(e))||null;
+const nextIn=g=>g.eps.find(e=>!pos[e.src]?.done)||g.eps[0];
+
 // ---- 画面 ----
 function epRow(e,showArt){
   const p=pos[e.src],pct=p?.d?Math.min(100,p.t/p.d*100):0;
@@ -161,7 +193,7 @@ function epRow(e,showArt){
   const st=p?.done?'再生済み':p?.t>5?`残り ${fmt((p.d||0)-p.t)}`:durTxt(e.dur);
   return `<div class="row ep${p?.done?' done':''}${now?.src===e.src?' now':''}" data-src="${esc(e.src)}">
    ${showArt?(art?`<img class="art" loading="lazy" src="${esc(art)}" alt="">`:'<div class="art"></div>'):''}
-   <div class="grow"><div class="t">${esc(e.title)}</div><div class="s">${esc([showArt&&s?.title,day(e.date),st].filter(Boolean).join(' · '))}</div>${pct>0&&!p.done?`<div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div>`:''}</div>
+   <div class="grow"><div class="t">${showArt&&seriesFor(e)?`<span class="tag">シリーズ</span>`:''}${esc(e.title)}</div><div class="s">${esc([showArt&&s?.title,day(e.date),st].filter(Boolean).join(' · '))}</div>${pct>0&&!p.done?`<div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div>`:''}</div>
    <button class="ghost mk" aria-label="${p?.done?'未再生に戻す':'再生済みにする'}">${p?.done?'↺':'✓'}</button></div>`;
 }
 function render(){
@@ -181,7 +213,17 @@ function render(){
     m.innerHTML=`<div class="show-head">${s.image?`<img src="${esc(s.image)}" alt="">`:''}<div><div class="t" style="font-size:18px">${esc(s.title||showUrl)}</div><div class="s">${esc(s.author||'')}</div></div></div>
      <div class="desc">${esc(s.desc||'')}</div>
      <div class="chips">${sub?`<button id="unsub">登録解除</button>`:`<button class="pri" id="sub">この番組を登録</button>`}<button id="reload1">↻ 更新</button></div>
-     ${c?c.eps.map(e=>epRow(e,0)).join(''):'<div class="empty">読み込み中…</div>'}`;
+     ${c?(()=>{const ss=seriesOf(c);if(!ss.length)tab='all';
+       return (ss.length?`<div class="seg"><button data-tab="all" class="${tab==='all'?'on':''}">すべて（${c.eps.length}）</button><button data-tab="series" class="${tab==='series'?'on':''}">シリーズ（${ss.length}）</button></div>`:'')+
+       (tab==='series'?ss.map(g=>seriesRow(g,s)).join(''):c.eps.map(e=>epRow(e,0)).join(''))})():'<div class="empty">読み込み中…</div>'}`;
+  }else if(view==='series'){
+    const c=cache[showUrl];const g=seriesOf(c).find(x=>x.key===seriesKey);if(!g)return go('show');
+    const done=g.eps.filter(e=>pos[e.src]?.done).length,nx=nextIn(g);
+    m.innerHTML=`<div class="chips"><button id="backShow">← ${esc(c.show.title)}</button></div>
+     <div class="t" style="font-size:20px;margin-top:6px">${esc(g.name)}</div><div class="s">全${g.eps.length}回 · ${done}回 再生済み</div>
+     <div class="chips"><button class="pri" id="playSeries">${done&&done<g.eps.length?'▶ 続きから再生':'▶ 第1回から再生'}</button></div>
+     <div class="s">シリーズ再生中は、1回が終わると次の回へ自動で進みます。</div>
+     ${g.eps.map((e,i)=>epRow({...e,title:`${i+1}. ${e.title}`,_src:e.src},0).replace('data-src="'+esc(e.src)+'"','data-src="'+esc(e.src)+'" data-ser="1"')).join('')}`;
   }else if(view==='add'){
     m.innerHTML=`<h2>番組を検索</h2><form id="sf"><input id="q" type="search" placeholder="番組名で検索" enterkeyhint="search"><button class="pri">検索</button></form>
      <div class="s">Apple Podcasts のディレクトリから探します。</div><div id="res"></div>
@@ -196,8 +238,13 @@ function render(){
      <div class="s">データはこの端末のブラウザにだけ保存されています。</div>`;
   }
 }
+function seriesRow(g,s){
+  const done=g.eps.filter(e=>pos[e.src]?.done).length;const art=g.eps[0].image||s.image;
+  return `<div class="row ep" data-series="${esc(g.key)}"><div class="stack-art" data-n="${g.eps.length}">${art?`<img class="art" loading="lazy" src="${esc(art)}" alt="">`:'<div class="art"></div>'}</div>
+   <div class="grow"><div class="t">${esc(g.name)}</div><div class="s">全${g.eps.length}回 · ${esc(day(g.latest))}${done?` · ${done}/${g.eps.length} 再生済み`:''}</div>${done?`<div class="bar"><i style="width:${(done/g.eps.length*100).toFixed(1)}%"></i></div>`:''}</div></div>`;
+}
 function go(v){view=v;render();scrollTo(0,0);if(v==='new')refreshAll(false)}
-async function openShow(url){view='show';showUrl=url;render();scrollTo(0,0);try{await refresh(url);}catch(e){toast('読み込めませんでした: '+e.message)}if(view==='show'&&showUrl===url)render()}
+async function openShow(url){view='show';if(showUrl!==url)tab='all';showUrl=url;render();scrollTo(0,0);try{await refresh(url);}catch(e){toast('読み込めませんでした: '+e.message)}if(view==='show'&&showUrl===url)render()}
 
 async function search(q){
   const res=$('#res');res.innerHTML='<div class="empty">検索中…</div>';
@@ -241,7 +288,10 @@ au.addEventListener('timeupdate',()=>{
 });
 au.addEventListener('play',()=>{$('#play').textContent='❚❚';$('#play').ariaLabel='一時停止'});
 au.addEventListener('pause',()=>{$('#play').textContent='▶';$('#play').ariaLabel='再生';if(now&&au.duration){pos[now.src]={...pos[now.src],t:au.currentTime,d:au.duration};save('pos',pos)}});
-au.addEventListener('ended',()=>{if(now){pos[now.src]={t:0,d:au.duration,done:true};save('pos',pos)}if(sleepEp){sleepEp=false;$('#sleep').value=0;$('#sleepLbl').textContent=''}render()});
+au.addEventListener('ended',()=>{if(now){pos[now.src]={t:0,d:au.duration,done:true};save('pos',pos)}if(sleepEp){sleepEp=false;$('#sleep').value=0;$('#sleepLbl').textContent='';return render()}
+  if(playingSeries&&now){const g=seriesOf(cache[playingSeries.feed]).find(x=>x.key===playingSeries.key);const i=g?g.eps.findIndex(e=>e.src===now.src):-1;
+    if(g&&i>=0&&i<g.eps.length-1){toast('次の回へ：'+g.eps[i+1].title);play(g.eps[i+1]);return}playingSeries=null}
+  render()});
 au.addEventListener('error',()=>{if(au.src)toast('音声を再生できませんでした')});
 let seeking=false;const sk=$('#seek');
 sk.addEventListener('input',()=>{seeking=true;if(au.duration)$('#cur').textContent=fmt(sk.value/1000*au.duration)});
@@ -262,6 +312,10 @@ document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(
 $('#main').addEventListener('click',async e=>{
   const t=e.target;
   if(t.dataset.go)return go(t.dataset.go);
+  if(t.dataset.tab){tab=t.dataset.tab;return render()}
+  if(t.id==='backShow'){view='show';render();return scrollTo(0,0)}
+  if(t.id==='playSeries'){const g=seriesOf(cache[showUrl]).find(x=>x.key===seriesKey);if(g){playingSeries={feed:showUrl,key:g.key};play(nextIn(g))}return}
+  const sr=t.closest('[data-series]');if(sr){seriesKey=sr.dataset.series;view='series';render();return scrollTo(0,0)}
   if(t.id==='reload'){toast('更新中…');return refreshAll(true)}
   if(t.id==='reload1'){try{await refresh(showUrl,true);render()}catch(er){toast('更新できませんでした')}return}
   if(t.id==='sub'){if(await subscribe(showUrl))render();return}
@@ -271,7 +325,7 @@ $('#main').addEventListener('click',async e=>{
   if(t.id==='clr'){cache={};save('cache',cache);toast('キャッシュを消去しました');return}
   const add=t.closest('.add1');if(add){e.stopPropagation();subscribe(add.closest('[data-preview]').dataset.preview);return}
   const mk=t.closest('.mk');if(mk){const src=mk.closest('[data-src]').dataset.src;const p=pos[src]||{t:0,d:0};pos[src]=p.done?{...p,t:0,done:false}:{...p,done:true};save('pos',pos);return render()}
-  const r=t.closest('[data-src]');if(r){const ep=findEp(r.dataset.src);if(ep){if(now?.src===ep.src&&!au.paused)return;play(ep)}return}
+  const r=t.closest('[data-src]');if(r){const ep=findEp(r.dataset.src);if(ep){playingSeries=r.dataset.ser?{feed:showUrl,key:seriesKey}:null;if(now?.src===ep.src&&!au.paused)return;play(ep)}return}
   const sh=t.closest('[data-show]')||t.closest('[data-preview]');if(sh)return openShow(sh.dataset.show||sh.dataset.preview);
 });
 $('#main').addEventListener('submit',async e=>{
