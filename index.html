@@ -45,6 +45,9 @@ h2{font-size:17px;margin:22px 0 4px}
 .show-head{display:flex;gap:14px;align-items:center;margin:6px 0 10px}.show-head img{width:88px;height:88px;border-radius:14px;object-fit:cover;flex:none}
 .desc{color:var(--mute);font-size:14px;white-space:pre-line;max-height:9em;overflow:auto}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.resume{display:flex;gap:14px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:6px 0 8px;cursor:pointer;box-shadow:0 4px 16px #0001}
+.resume img,.resume .art{width:72px;height:72px;border-radius:12px;object-fit:cover;flex:none}.resume .t{font-size:16px}
+.rplay{flex:none;width:52px;height:52px;border-radius:50%;background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px}
 .sortbar{display:flex;justify-content:flex-end;margin:6px 0 0}.sortbar button{min-height:36px;padding:6px 12px;font-size:14px}
 .seg{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:14px 0 4px}.seg button{flex:1;border:0;border-radius:0;background:none;color:var(--mute)}.seg button.on{background:var(--acc);color:#fff;font-weight:700}
 .stack-art{position:relative}.stack-art::after{content:attr(data-n);position:absolute;right:-4px;bottom:-4px;background:var(--acc);color:#fff;font-size:12px;font-weight:700;border-radius:9px;padding:0 6px;line-height:18px}
@@ -74,6 +77,7 @@ h2{font-size:17px;margin:22px 0 4px}
   <h1>ポッドキャスト</h1>
   <nav>
     <button data-v="new" class="on">新着</button>
+    <button data-v="cont">続き</button>
     <button data-v="shows">番組</button>
     <button data-v="add">追加</button>
     <button data-v="set">設定</button>
@@ -226,15 +230,18 @@ function epRow(e,showArt){
    <button class="ghost mk" aria-label="${p?.done?'未再生に戻す':'再生済みにする'}">${p?.done?'↺':'✓'}</button></div>`;
 }
 function render(){
-  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view||(view==='show'&&b.dataset.v==='shows')));
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view||((view==='show'||view==='series')&&b.dataset.v==='shows')));
   const m=$('#main');
   if(view==='new'){
     if(!subs.length){m.innerHTML=`<div class="empty">まだ番組がありません。<br><br><button class="pri" data-go="add">番組を追加する</button></div>`;return}
     const all=subs.flatMap(s=>cache[s.url]?.eps.slice(0,15)||[]).sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,80);
-    const cont=all.filter(e=>pos[e.src]?.t>5&&!pos[e.src].done);
-    m.innerHTML=`<div class="chips"><button id="reload">↻ すべて更新</button></div>`+
-      (cont.length?`<h2>途中の回</h2>${cont.map(e=>epRow(e,1)).join('')}`:'')+
+    const cont=inProgress();
+    m.innerHTML=(cont.length?resumeCard(cont[0])+(cont.length>1?`<div class="chips"><button data-go="cont">聞き途中の回をすべて見る（${cont.length}）</button></div>`:''):'')+
+      `<div class="chips"><button id="reload">↻ すべて更新</button></div>`+
       `<h2>新着エピソード</h2>`+(all.length?all.map(e=>epRow(e,1)).join(''):'<div class="empty">読み込み中…</div>');
+  }else if(view==='cont'){
+    const cont=inProgress();
+    m.innerHTML=cont.length?resumeCard(cont[0])+(cont.length>1?`<h2>ほかの聞き途中</h2>`+cont.slice(1).map(e=>epRow(e,1)).join(''):''):`<div class="empty">聞き途中のエピソードはありません。</div>`;
   }else if(view==='shows'){
     m.innerHTML=subs.length?subs.map(s=>`<div class="row ep" data-show="${esc(s.url)}">${s.image?`<img class="art" src="${esc(s.image)}" alt="">`:'<div class="art"></div>'}<div class="grow"><div class="t">${esc(s.title||s.url)}</div><div class="s">${esc(s.author||'')}</div></div></div>`).join(''):`<div class="empty">登録した番組はありません。</div>`;
   }else if(view==='show'){
@@ -268,6 +275,13 @@ function render(){
   }
 }
 const dt=e=>+new Date(e.date)||0;
+// 聞き途中：最後に聞いた順。登録中の番組の全エピソードから探す
+function inProgress(){const seen=new Set(),out=[];for(const s of subs)for(const e of cache[s.url]?.eps||[]){const p=pos[e.src];if(p&&p.t>5&&!p.done&&!seen.has(e.src)){seen.add(e.src);out.push(e)}}
+  return out.sort((a,b)=>(pos[b.src].at||0)-(pos[a.src].at||0))}
+function resumeCard(e){const p=pos[e.src],s=cache[e.feed]?.show,art=e.image||s?.image,pct=p.d?p.t/p.d*100:0;
+  return `<div class="resume" data-src="${esc(e.src)}">${art?`<img src="${esc(art)}" alt="">`:'<div class="art"></div>'}
+   <div class="grow"><div class="s">続きを聴く</div><div class="t">${esc(e.title)}</div><div class="s">${esc(s?.title||'')} · 残り ${fmt(p.d-p.t)}</div><div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div></div>
+   <span class="rplay" aria-hidden="true">▶</span></div>`}
 const sortEps=a=>[...a].sort((x,y)=>order==='new'?dt(y)-dt(x):dt(x)-dt(y));
 const sortSeries=a=>[...a].sort((x,y)=>{const fx=Math.min(...x.eps.map(dt)),fy=Math.min(...y.eps.map(dt));return order==='new'?y.latest-x.latest:fx-fy});
 function seriesRow(g,s){
@@ -315,12 +329,12 @@ au.addEventListener('timeupdate',()=>{
   const d=au.duration||0,t=au.currentTime;
   $('#cur').textContent=fmt(t);$('#dur').textContent='-'+fmt(d-t);
   if(!seeking&&d)$('#seek').value=t/d*1000;
-  if(now&&d&&Date.now()-lastSave>4000){lastSave=Date.now();pos[now.src]={t,d,done:pos[now.src]?.done&&t<5?true:d-t<30};save('pos',pos)}
+  if(now&&d&&Date.now()-lastSave>4000){lastSave=Date.now();pos[now.src]={t,d,at:Date.now(),done:pos[now.src]?.done&&t<5?true:d-t<30};save('pos',pos)}
   if(sleepEnd&&Date.now()>sleepEnd){au.pause();sleepEnd=0;$('#sleep').value=0;$('#sleepLbl').textContent=''}
   else if(sleepEnd)$('#sleepLbl').textContent='⏾ '+fmt((sleepEnd-Date.now())/1000);
 });
 au.addEventListener('play',()=>{$('#play').textContent=$('#mplay').textContent='❚❚';$('#play').ariaLabel=$('#mplay').ariaLabel='一時停止';setMode('full')});
-au.addEventListener('pause',()=>{$('#play').textContent=$('#mplay').textContent='▶';$('#play').ariaLabel=$('#mplay').ariaLabel='再生';if(!$('#player').classList.contains('hide'))setMode('mini');if(now&&au.duration){pos[now.src]={...pos[now.src],t:au.currentTime,d:au.duration};save('pos',pos)}});
+au.addEventListener('pause',()=>{$('#play').textContent=$('#mplay').textContent='▶';$('#play').ariaLabel=$('#mplay').ariaLabel='再生';if(!$('#player').classList.contains('hide'))setMode('mini');if(now&&au.duration){pos[now.src]={...pos[now.src],t:au.currentTime,d:au.duration,at:Date.now()};save('pos',pos)}});
 au.addEventListener('ended',()=>{if(now){pos[now.src]={t:0,d:au.duration,done:true};save('pos',pos)}if(sleepEp){sleepEp=false;$('#sleep').value=0;$('#sleepLbl').textContent='';return render()}
   if(playingSeries&&now){const g=seriesOf(cache[playingSeries.feed]).find(x=>x.key===playingSeries.key);const i=g?g.eps.findIndex(e=>e.src===now.src):-1;
     if(g&&i>=0&&i<g.eps.length-1){toast('次の回へ：'+g.eps[i+1].title);play(g.eps[i+1]);return}playingSeries=null}
@@ -371,7 +385,7 @@ $('#main').addEventListener('submit',async e=>{
   if(f.id==='uf'&&await subscribe($('#u').value)){$('#u').value='';go('shows')}
   if(f.id==='pf'){proxy=$('#px').value.trim();save('proxy',proxy);toast('保存しました')}
 });
-addEventListener('pagehide',()=>{if(now&&au.duration){pos[now.src]={...pos[now.src],t:au.currentTime,d:au.duration};save('pos',pos)}});
+addEventListener('pagehide',()=>{if(now&&au.duration){pos[now.src]={...pos[now.src],t:au.currentTime,d:au.duration,at:Date.now()};save('pos',pos)}});
 
 if(now){play(now,false)}
 go(subs.length?'new':'add');
