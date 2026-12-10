@@ -139,7 +139,7 @@ async function getText(url){
   for(const f of tries){
     try{const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),15000);const r=await fetch(f(url),{cache:'no-store',signal:ac.signal}).finally(()=>clearTimeout(tm));if(!r.ok)throw new Error('HTTP '+r.status);const t=await r.text();if(/<(rss|feed|channel)[\s>]/i.test(t))return t;err=new Error('RSSではありません')}catch(e){err=e}
   }
-  throw new Error(err?.name==='AbortError'?'時間切れ':(err?.message||'取得失敗'));
+  throw new Error((err?.name==='AbortError'?'時間切れ':(err?.message||'取得失敗'))+(proxy?'':'（設定で自分用プロキシを入れると読めるようになります）'));
 }
 function parseFeed(xml,url){
   const doc=new DOMParser().parseFromString(xml,'text/xml');
