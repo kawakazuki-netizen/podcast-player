@@ -235,7 +235,6 @@ function render(){
   }else if(view==='show'){
     const c=cache[showUrl];const s=c?.show||subs.find(x=>x.url===showUrl)||{};const sub=subs.some(x=>x.url===showUrl);
     m.innerHTML=`<div class="show-head">${s.image?`<img src="${esc(s.image)}" alt="">`:''}<div><div class="t" style="font-size:18px">${esc(s.title||showUrl)}</div><div class="s">${esc(s.author||'')}</div></div></div>
-     <div class="desc">${esc(s.desc||'')}</div>
      <div class="chips">${sub?`<button id="unsub">登録解除</button>`:`<button class="pri" id="sub">この番組を登録</button>`}<button id="reload1">↻ 更新</button></div>
      ${c?(()=>{const ss=seriesOf(c);if(!ss.length)tab='all';
        return (ss.length?`<div class="seg"><button data-tab="all" class="${tab==='all'?'on':''}">すべて（${c.eps.length}）</button><button data-tab="series" class="${tab==='series'?'on':''}">シリーズ（${ss.length}）</button></div>`:'')+
