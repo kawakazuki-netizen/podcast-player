@@ -48,6 +48,7 @@ h2{font-size:17px;margin:22px 0 4px}
 .resume{display:flex;gap:14px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:6px 0 8px;cursor:pointer;box-shadow:0 4px 16px #0001}
 .resume img,.resume .art{width:72px;height:72px;border-radius:12px;object-fit:cover;flex:none}.resume .t{font-size:16px}
 .rplay{flex:none;width:52px;height:52px;border-radius:50%;background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px}
+.code{font:600 18px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.04em;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:6px 0;user-select:all;overflow-wrap:anywhere}
 .sortbar{display:flex;justify-content:flex-end;margin:6px 0 0}.sortbar button{min-height:36px;padding:6px 12px;font-size:14px}
 .seg{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:14px 0 4px}.seg button{flex:1;border:0;border-radius:0;background:none;color:var(--mute)}.seg button.on{background:var(--acc);color:#fff;font-weight:700}
 .stack-art{position:relative}.stack-art::after{content:attr(data-n);position:absolute;right:-4px;bottom:-4px;background:var(--acc);color:#fff;font-size:12px;font-weight:700;border-radius:9px;padding:0 6px;line-height:18px}
@@ -117,7 +118,8 @@ h2{font-size:17px;margin:22px 0 4px}
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const load=(k,d)=>{try{const v=localStorage.getItem('pp.'+k);return v?JSON.parse(v):d}catch{return d}};
-const save=(k,v)=>{try{localStorage.setItem('pp.'+k,JSON.stringify(v));return true}catch{return false}};
+const save=(k,v)=>{if(!syncing&&(k==='subs'||k==='removed'))scheduleSync(2000);else if(!syncing&&k==='pos')scheduleSync(120000);try{localStorage.setItem('pp.'+k,JSON.stringify(v));return true}catch{return false}};
+let syncing=false,syncTimer=0,syncDue=0;
 let subs=load('subs',[]);         // [{url,title,author,image}]
 let pos=load('pos',{});           // audioUrl -> {t,d,done}
 let cache=load('cache',{});       // feedUrl -> {at,show,eps}
@@ -127,6 +129,39 @@ function saveCache(){if(!save('cache',cache)){try{localStorage.removeItem('pp.ca
 saveCache();
 let now=load('now',null);         // 再生中エピソード
 let proxy=load('proxy','');
+let removed=load('removed',{});   // 登録解除した番組 url -> 時刻（同期で復活しないように）
+let syncCode=load('sync',''),lastSync=load('lastSync',0),syncErr='';
+
+// ---- 端末間同期：自分のCloudflare Workerに保存して、登録番組と再生位置を合わせる ----
+function syncBase(){try{return proxy?new URL(proxy.replace('{url}','')).origin:''}catch{return''}}
+function scheduleSync(ms){if(!syncCode||!syncBase())return;const due=Date.now()+ms;if(syncTimer&&syncDue<=due)return;clearTimeout(syncTimer);syncDue=due;syncTimer=setTimeout(()=>{syncTimer=0;syncNow()},ms)}
+function mergeIn(r){
+  let changed=false;
+  for(const[u,t]of Object.entries(r.removed||{}))if(!(removed[u]>=t)){removed[u]=t;changed=true}
+  const byUrl=new Map(subs.map(s=>[s.url,s]));
+  for(const s of r.subs||[]){const l=byUrl.get(s.url);if(!l||(s.added||0)>(l.added||0)){byUrl.set(s.url,{...l,...s});if(!l)changed=true}}
+  const next=[...byUrl.values()].filter(s=>!(removed[s.url]>(s.added||0)));
+  if(next.length!==subs.length)changed=true;subs=next;
+  for(const[k,v]of Object.entries(r.pos||{})){const l=pos[k];if(!l||(v.at||0)>(l.at||0)){pos[k]=v;changed=true}}
+  return changed;
+}
+async function syncNow(manual){
+  const base=syncBase();if(!syncCode||!base)return;
+  if(syncing)return;syncing=true;
+  try{
+    const r=await fetch(`${base}/sync/${syncCode}`,{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status+(r.status===501?'（KV未設定）':''));
+    const changed=mergeIn(await r.json());
+    save('subs',subs);save('removed',removed);save('pos',pos);
+    const w=await fetch(`${base}/sync/${syncCode}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({v:1,at:Date.now(),subs,removed,pos}),keepalive:true});
+    if(!w.ok)throw new Error('HTTP '+w.status);
+    lastSync=Date.now();save('lastSync',lastSync);syncErr='';
+    if(changed){if(['new','cont','shows'].includes(view))refreshAll(false);else render()}else if(view==='set')render();
+    if(manual)toast('同期しました');
+  }catch(e){syncErr=e.message;if(manual)toast('同期できませんでした: '+e.message);if(view==='set')render()}
+  finally{syncing=false}
+}
+const newCode=()=>{const a=new Uint8Array(24);crypto.getRandomValues(a);return [...a].map(b=>'abcdefghijkmnpqrstuvwxyz23456789'[b%32]).join('').replace(/(.{6})(?!$)/g,'$1-')};
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')syncNow();else if(syncTimer){clearTimeout(syncTimer);syncTimer=0;syncNow()}});
 const au=$('#au');let order=load('order','new');let view='new',showUrl=null,tab='all',seriesKey=null,playingSeries=null,sleepEnd=0,sleepEp=false;
 
 const toast=t=>{const m=$('#msg');m.textContent=t;m.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>m.classList.remove('on'),2600)};
@@ -295,6 +330,13 @@ function render(){
     m.innerHTML=`<h2>バックアップ（OPML）</h2><div class="s">登録番組を書き出して、別の端末に貼り付けられます。</div>
      <div class="chips"><button id="exp">OPMLをコピー</button></div>
      <textarea id="opml" placeholder="ここにOPMLを貼り付けて「読み込む」"></textarea><div class="chips"><button id="imp">読み込む</button></div>
+     <h2>PCとスマホの同期</h2>${!syncBase()?`<div class="s">先に下の「RSS取得用プロキシ」に自分のWorkerのURLを入れてください。</div>`:syncCode?
+       `<div class="s">同期コード（ほかの端末の設定に入れると、登録番組と再生位置がそろいます）</div><div class="code">${esc(syncCode)}</div>
+        <div class="chips"><button id="syncCopy">コードをコピー</button><button class="pri" id="syncNow">今すぐ同期</button><button id="syncOff">この端末の同期をやめる</button></div>
+        <div class="s">${syncErr?'⚠ '+esc(syncErr):lastSync?'最終同期：'+esc(new Date(lastSync).toLocaleString('ja-JP')):'まだ同期していません'}</div>`:
+       `<div class="s">最初の端末では「同期を始める」を、2台目以降は1台目に表示されたコードを入れてください。</div>
+        <div class="chips"><button class="pri" id="syncNew">同期を始める（コードを作る）</button></div>
+        <form id="syncf"><input id="sc" placeholder="ほかの端末の同期コード" autocomplete="off" autocapitalize="off"><button>この端末をつなぐ</button></form>`}
      <h2>RSS取得用プロキシ（任意）</h2><div class="s">一部の番組は配信元の制限でブラウザから直接読めません。自分のプロキシがあればURLを入れてください（末尾にフィードURLが付きます。{url} で位置を指定可）。</div>
      <form id="pf"><input id="px" value="${esc(proxy)}" placeholder="https://my-proxy.example.workers.dev/?url="><button>保存</button></form>
      <h2>再生履歴</h2><div class="chips"><button id="clr">キャッシュを消去</button></div>
@@ -352,7 +394,7 @@ async function subscribe(url){
   url=url.trim();if(!url)return;
   if(subs.some(s=>s.url===url)){toast('登録済みです');return}
   toast('読み込み中…');
-  try{const c=await refresh(url,true);subs.push({url,title:c.show.title,author:c.show.author,image:c.show.image});if(!save('subs',subs)){try{localStorage.removeItem('pp.cache')}catch{}save('subs',subs)}toast('「'+c.show.title+'」を登録しました');return true}
+  try{const c=await refresh(url,true);subs.push({url,title:c.show.title,author:c.show.author,image:c.show.image,added:Date.now()});delete removed[url];save('removed',removed);if(!save('subs',subs)){try{localStorage.removeItem('pp.cache')}catch{}save('subs',subs)}toast('「'+c.show.title+'」を登録しました');return true}
   catch(e){toast('追加できませんでした: '+e.message)}
 }
 
@@ -383,7 +425,7 @@ au.addEventListener('timeupdate',()=>{
 });
 au.addEventListener('play',()=>{$('#play').textContent=$('#mplay').textContent='❚❚';$('#play').ariaLabel=$('#mplay').ariaLabel='一時停止';setMode('full')});
 au.addEventListener('pause',()=>{$('#play').textContent=$('#mplay').textContent='▶';$('#play').ariaLabel=$('#mplay').ariaLabel='再生';if(!$('#player').classList.contains('hide'))setMode('mini');if(now&&au.duration){pos[now.src]={...pos[now.src],t:au.currentTime,d:au.duration,at:Date.now()};save('pos',pos)}});
-au.addEventListener('ended',()=>{if(now){pos[now.src]={t:0,d:au.duration,done:true};save('pos',pos)}if(sleepEp){sleepEp=false;$('#sleep').value=0;$('#sleepLbl').textContent='';return render()}
+au.addEventListener('ended',()=>{if(now){pos[now.src]={t:0,d:au.duration,done:true,at:Date.now()};save('pos',pos)}if(sleepEp){sleepEp=false;$('#sleep').value=0;$('#sleepLbl').textContent='';return render()}
   if(playingSeries&&now){const g=seriesOf(cache[playingSeries.feed]).find(x=>x.key===playingSeries.key);const i=g?g.eps.findIndex(e=>e.src===now.src):-1;
     if(g&&i>=0&&i<g.eps.length-1){toast('次の回へ：'+g.eps[i+1].title);play(g.eps[i+1]);return}playingSeries=null}
   render()});
@@ -418,12 +460,16 @@ $('#main').addEventListener('click',async e=>{
   if(t.id==='reload'){toast('更新中…');return refreshAll(true)}
   if(t.id==='reload1'){try{await refresh(showUrl,true);render()}catch(er){toast('更新できませんでした')}return}
   if(t.id==='sub'){if(await subscribe(showUrl))render();return}
-  if(t.id==='unsub'){subs=subs.filter(s=>s.url!==showUrl);save('subs',subs);toast('登録を解除しました');return go('shows')}
+  if(t.id==='unsub'){subs=subs.filter(s=>s.url!==showUrl);removed[showUrl]=Date.now();save('removed',removed);save('subs',subs);toast('登録を解除しました');return go('shows')}
   if(t.id==='exp'){const x=`<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0"><head><title>Podcasts</title></head><body>\n${subs.map(s=>`<outline type="rss" text="${esc(s.title)}" xmlUrl="${esc(s.url)}"/>`).join('\n')}\n</body></opml>`;$('#opml').value=x;try{await navigator.clipboard.writeText(x);toast('コピーしました')}catch{toast('下の欄に表示しました。選択してコピーしてください')}return}
-  if(t.id==='imp'){const d=new DOMParser().parseFromString($('#opml').value,'text/xml');const urls=[...d.querySelectorAll('outline[xmlUrl]')].map(o=>o.getAttribute('xmlUrl'));let n=0;for(const u of urls)if(!subs.some(s=>s.url===u)){subs.push({url:u,title:u});n++}save('subs',subs);toast(n+'件を追加しました');return refreshAll(true)}
+  if(t.id==='imp'){const d=new DOMParser().parseFromString($('#opml').value,'text/xml');const urls=[...d.querySelectorAll('outline[xmlUrl]')].map(o=>o.getAttribute('xmlUrl'));let n=0;for(const u of urls)if(!subs.some(s=>s.url===u)){subs.push({url:u,title:u,added:Date.now()});n++}save('subs',subs);toast(n+'件を追加しました');return refreshAll(true)}
+  if(t.id==='syncNew'){syncCode=newCode();save('sync',syncCode);render();return syncNow(true)}
+  if(t.id==='syncNow')return syncNow(true);
+  if(t.id==='syncOff'){syncCode='';save('sync','');return render()}
+  if(t.id==='syncCopy'){try{await navigator.clipboard.writeText(syncCode);toast('コピーしました')}catch{toast('コードを長押ししてコピーしてください')}return}
   if(t.id==='clr'){cache={};save('cache',cache);toast('キャッシュを消去しました');return}
   const add=t.closest('.add1');if(add){e.stopPropagation();subscribe(add.closest('[data-preview]').dataset.preview);return}
-  const mk=t.closest('.mk');if(mk){const src=mk.closest('[data-src]').dataset.src;const p=pos[src]||{t:0,d:0};pos[src]=p.done?{...p,t:0,done:false}:{...p,done:true};save('pos',pos);return render()}
+  const mk=t.closest('.mk');if(mk){const src=mk.closest('[data-src]').dataset.src;const p=pos[src]||{t:0,d:0};pos[src]=p.done?{...p,t:0,done:false,at:Date.now()}:{...p,done:true,at:Date.now()};save('pos',pos);return render()}
   const r=t.closest('[data-src]');if(r){const ep=findEp(r.dataset.src);if(ep){playingSeries=r.dataset.ser?{feed:showUrl,key:seriesKey}:null;if(now?.src===ep.src&&!au.paused)return;play(ep)}return}
   const sh=t.closest('[data-show]')||t.closest('[data-preview]');if(sh)return openShow(sh.dataset.show||sh.dataset.preview);
 });
@@ -431,12 +477,14 @@ $('#main').addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target;
   if(f.id==='sf')search($('#q').value);
   if(f.id==='uf'&&await subscribe($('#u').value)){$('#u').value='';go('shows')}
+  if(f.id==='syncf'){const v=$('#sc').value.trim().toLowerCase().replace(/\s/g,'');if(!/^[a-z0-9_-]{24,64}$/.test(v))return toast('コードの形が正しくありません');syncCode=v;save('sync',v);render();return syncNow(true)}
   if(f.id==='pf'){proxy=$('#px').value.trim();save('proxy',proxy);toast('保存しました')}
 });
 addEventListener('pagehide',()=>{if(now&&au.duration){pos[now.src]={...pos[now.src],t:au.currentTime,d:au.duration,at:Date.now()};save('pos',pos)}});
 
 if(now){play(now,false)}
 go(subs.length?'new':'add');
+syncNow();setInterval(()=>{if(document.visibilityState==='visible')syncNow()},5*60e3);
 }
 </script>
 </body>
