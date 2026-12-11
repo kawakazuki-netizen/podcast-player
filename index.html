@@ -135,13 +135,14 @@ const day=d=>{const t=new Date(d);if(isNaN(t))return'';const diff=(Date.now()-t)
 const durTxt=v=>{if(!v)return'';if(/^\d+$/.test(v))return fmt(+v);return v.replace(/^00:/,'')};
 
 // ---- RSS取得：直接 → 自分のプロキシ → 公開プロキシ の順に試す ----
-async function getText(url){
+const isRss=t=>/<(rss|feed|channel)[\s>]/i.test(t);
+async function getText(url,ok=isRss,what='RSS'){
   const tries=[u=>u];
   if(proxy)tries.push(u=>proxy.includes('{url}')?proxy.replace('{url}',encodeURIComponent(u)):proxy+encodeURIComponent(u));
   tries.push(u=>'https://api.allorigins.win/raw?url='+encodeURIComponent(u),u=>'https://api.codetabs.com/v1/proxy/?quest='+encodeURIComponent(u),u=>'https://corsproxy.io/?url='+encodeURIComponent(u));
   let err;
   for(const f of tries){
-    try{const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),15000);const r=await fetch(f(url),{cache:'no-store',signal:ac.signal}).finally(()=>clearTimeout(tm));if(!r.ok)throw new Error('HTTP '+r.status);const t=await r.text();if(/<(rss|feed|channel)[\s>]/i.test(t))return t;err=new Error('RSSではありません')}catch(e){err=e}
+    try{const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),15000);const r=await fetch(f(url),{cache:'no-store',signal:ac.signal}).finally(()=>clearTimeout(tm));if(!r.ok)throw new Error('HTTP '+r.status);const t=await r.text();if(ok(t))return t;err=new Error(what+'ではありません')}catch(e){err=e}
   }
   throw new Error((err?.name==='AbortError'?'時間切れ':(err?.message||'取得失敗'))+(proxy?'':'（設定で自分用プロキシを入れると読めるようになります）'));
 }
@@ -287,8 +288,8 @@ function render(){
      <div class="s">シリーズ再生中は、1回が終わると次の回へ自動で進みます。</div>
      ${g.eps.map((e,i)=>epRow({...e,title:`${i+1}. ${e.title}`,_src:e.src},0).replace('data-src="'+esc(e.src)+'"','data-src="'+esc(e.src)+'" data-ser="1"')).join('')}`;
   }else if(view==='add'){
-    m.innerHTML=`<h2>番組を検索</h2><form id="sf"><input id="q" type="search" placeholder="番組名で検索" enterkeyhint="search"><button class="pri">検索</button></form>
-     <div class="s">Apple Podcasts のディレクトリから探します。</div><div id="res"></div>
+    m.innerHTML=`<h2>番組を検索</h2><form id="sf"><input id="q" type="search" placeholder="番組名 または Spotifyのリンク" enterkeyhint="search"><button class="pri">検索</button></form>
+     <div class="s">番組名で探すか、Spotifyアプリの「共有 → リンクをコピー」で取ったリンクを貼り付けてください。</div><div id="res"></div>
      <h2>RSSのURLで追加</h2><form id="uf"><input id="u" type="url" placeholder="https://…/feed.xml" inputmode="url"><button class="pri">追加</button></form>`;
   }else if(view==='set'){
     m.innerHTML=`<h2>バックアップ（OPML）</h2><div class="s">登録番組を書き出して、別の端末に貼り付けられます。</div>
@@ -317,12 +318,34 @@ function seriesRow(g,s){
 function go(v){view=v;render();scrollTo(0,0);if(v==='new')refreshAll(false)}
 async function openShow(url){view='show';if(showUrl!==url)tab='all';showUrl=url;render();scrollTo(0,0);try{await refresh(url);}catch(e){toast('読み込めませんでした: '+e.message)}if(view==='show'&&showUrl===url)render()}
 
+// Spotifyのリンク → 番組名を調べて、同じ番組のRSSをApple Podcastsのディレクトリから探す
+async function spotifyName(link){
+  let u=new URL(link.trim());
+  if(!/open\.spotify\.com$/.test(u.hostname)){  // spotify.link の短縮リンクは本来のURLを調べる
+    const d=new DOMParser().parseFromString(await getText(u.href,t=>/<html/i.test(t),'ページ'),'text/html');
+    const real=d.querySelector('meta[property="og:url"]')?.content||d.querySelector('a[href*="open.spotify.com"]')?.href;if(!real)throw new Error('リンク先が不明');u=new URL(real)}
+  u.search='';const url=u.origin+u.pathname.replace(/^\/intl-[a-z]+/,'');
+  if(/\/episode\//.test(url)){
+    const html=await getText(url,t=>/<html/i.test(t),'ページ');
+    const d=new DOMParser().parseFromString(html,'text/html');
+    const desc=d.querySelector('meta[property="og:description"]')?.content||'';
+    const m=desc.match(/from (.+?) on Spotify/i)||desc.match(/^(?:Podcast|ポッドキャスト)\s*[·・]\s*(.+?)\s*[·・]/);
+    if(m)return m[1].trim();
+  }
+  const j=JSON.parse(await getText('https://open.spotify.com/oembed?url='+encodeURIComponent(url),t=>/^\s*\{/.test(t),'番組情報'));
+  return j.title;
+}
 async function search(q){
   const res=$('#res');res.innerHTML='<div class="empty">検索中…</div>';
+  let note='';
+  if(/open\.spotify\.com\/|spotify\.link\//.test(q)){
+    try{const name=await spotifyName(q);q=name;note=`<div class="s" style="margin:8px 0">Spotifyの「${esc(name)}」と同じ番組を探しました。</div>`}
+    catch(e){res.innerHTML=`<div class="empty">Spotifyのリンクから番組名を取得できませんでした（${esc(e.message)}）。番組名で検索してみてください。</div>`;return}
+  }
   try{
     const r=await fetch(`https://itunes.apple.com/search?media=podcast&country=JP&limit=25&term=${encodeURIComponent(q)}`);
     const j=await r.json();
-    res.innerHTML=j.results.filter(x=>x.feedUrl).map(x=>`<div class="row ep" data-preview="${esc(x.feedUrl)}"><img class="art" src="${esc(x.artworkUrl100)}" alt=""><div class="grow"><div class="t">${esc(x.collectionName)}</div><div class="s">${esc(x.artistName)}</div></div><button class="ghost add1" aria-label="登録">＋</button></div>`).join('')||'<div class="empty">見つかりませんでした</div>';
+    res.innerHTML=note+(j.results.filter(x=>x.feedUrl).map(x=>`<div class="row ep" data-preview="${esc(x.feedUrl)}"><img class="art" src="${esc(x.artworkUrl100)}" alt=""><div class="grow"><div class="t">${esc(x.collectionName)}</div><div class="s">${esc(x.artistName)}</div></div><button class="ghost add1" aria-label="登録">＋</button></div>`).join('')||`<div class="empty">見つかりませんでした${note?'。Spotify限定配信の番組はRSSが公開されていないため、このプレーヤーでは聴けません':''}</div>`);
   }catch(e){res.innerHTML='<div class="empty">検索できませんでした</div>'}
 }
 async function subscribe(url){
