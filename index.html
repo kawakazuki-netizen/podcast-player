@@ -272,7 +272,7 @@ function render(){
     m.innerHTML=subs.length?subs.map(s=>`<div class="row ep" data-show="${esc(s.url)}">${s.image?`<img class="art" src="${esc(s.image)}" alt="">`:'<div class="art"></div>'}<div class="grow"><div class="t">${esc(s.title||s.url)}</div><div class="s">${esc(s.author||'')}</div></div></div>`).join(''):`<div class="empty">登録した番組はありません。</div>`;
   }else if(view==='show'){
     const c=cache[showUrl];const s=c?.show||subs.find(x=>x.url===showUrl)||{};const sub=subs.some(x=>x.url===showUrl);
-    m.innerHTML=`<div class="show-head">${s.image?`<img src="${esc(s.image)}" alt="">`:''}<div><div class="t" style="font-size:18px">${esc(s.title||showUrl)}</div><div class="s">${esc(s.author||'')}</div></div></div>
+    m.innerHTML=`<div class="chips"><button data-go="shows">← 番組一覧</button></div><div class="show-head">${s.image?`<img src="${esc(s.image)}" alt="">`:''}<div><div class="t" style="font-size:18px">${esc(s.title||showUrl)}</div><div class="s">${esc(s.author||'')}</div></div></div>
      <div class="chips">${sub?`<button id="unsub">登録解除</button>`:`<button class="pri" id="sub">この番組を登録</button>`}<button id="reload1">↻ 更新</button></div>
      ${c?(()=>{const ss=seriesOf(c);if(!ss.length)tab='all';
        return (ss.length?`<div class="seg"><button data-tab="all" class="${tab==='all'?'on':''}">すべて（${c.eps.length}）</button><button data-tab="series" class="${tab==='series'?'on':''}">シリーズ（${ss.length}）</button></div>`:'')+
@@ -281,7 +281,7 @@ function render(){
   }else if(view==='series'){
     const c=cache[showUrl];const g=seriesOf(c).find(x=>x.key===seriesKey);if(!g)return go('show');
     const done=g.eps.filter(e=>pos[e.src]?.done).length,nx=nextIn(g);
-    m.innerHTML=`<div class="chips"><button id="backShow">← ${esc(c.show.title)}</button></div>
+    m.innerHTML=`<div class="chips"><button data-go="shows">← 番組一覧</button><button id="backShow">← ${esc(c.show.title)}</button></div>
      <div class="t" style="font-size:20px;margin-top:6px">${esc(g.name)}</div><div class="s">全${g.eps.length}回 · ${done}回 再生済み</div>
      <div class="chips"><button class="pri" id="playSeries">${done&&done<g.eps.length?'▶ 続きから再生':'▶ 第1回から再生'}</button></div>
      <div class="s">シリーズ再生中は、1回が終わると次の回へ自動で進みます。</div>
