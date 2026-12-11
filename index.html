@@ -210,6 +210,18 @@ function seriesOf(c){
     const np=numPart(e.title||'');
     if(np){add('n:'+np.n,null,e);parts.set(e,np.part);inTitle.add(e);const g=groups.get('n:'+np.n);if(!g.name&&np.name)g.name=np.name;g.no=np.n;continue}
     const n=partInfo(e.title||'');if(n){add('t:'+n.toLowerCase(),n,e);inTitle.add(e)}}
+  // どの番組でも効く汎用ルール：まだまとまっていない回を「〇〇編」「【共通タグ】」「共通の見出し：」でまとめる
+  const showT=(c.show?.title||'').normalize('NFKC').toLowerCase();
+  const cands=e=>{const t=(e.title||'').normalize('NFKC').replace(LEAD,'');const out=[];
+    for(const m of t.matchAll(/([^\s【】\[\]「」『』#＃!！?？:：|｜/／・、,()（）]{2,20}編)/g))out.push(m[1]);
+    for(const m of t.matchAll(/[【\[『]([^】\]』]{2,24})[】\]』]/g)){const x=m[1].trim();if(!/^[\d\s\-–—#＃.]+$/.test(x)&&!/^(再配信|再放送|告知|お知らせ|番外編|特別編|雑談)$/.test(x))out.push(x)}
+    const pre=t.split(/\s*[:：|｜]\s*|「/)[0].trim();if(pre&&pre.length>=2&&pre.length<=30&&pre!==t.trim())out.push(pre);
+    return out.map(x=>x.replace(/\s+/g,' ').trim()).filter(x=>{const l=x.toLowerCase();return l!==showT&&!showT.includes(l)})};
+  const rest=c.eps.filter(e=>!inTitle.has(e));const cnt=new Map(),ce=new Map();
+  for(const e of rest){const cs=[...new Set(cands(e).map(x=>x.toLowerCase()))];ce.set(e,cs);for(const k of cs)cnt.set(k,(cnt.get(k)||0)+1)}
+  const cap=Math.max(3,c.eps.length*0.3);  // 全体の3割以上に付く言葉は番組名など共通ラベルとみなす
+  for(const e of rest){const k=ce.get(e).filter(k=>cnt.get(k)>=2&&cnt.get(k)<=cap).sort((a,b)=>cnt.get(a)-cnt.get(b))[0];
+    if(k){const name=cands(e).find(x=>x.toLowerCase()===k);add('g:'+k,name,e);inTitle.add(e)}}
   // 同じシリーズ名の「番号付き」と「番号なし」のまとまりは1つにする
   for(const g of [...groups.values()])if(g.no&&g.name){const t=groups.get('t:'+g.name.toLowerCase());if(t&&t!==g){g.eps.push(...t.eps);groups.delete(t.key)}}
   // シーズン情報は、タイトルでまとまらなかった回が中心のときだけ使う（重複防止）
